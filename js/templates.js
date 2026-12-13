@@ -67,10 +67,11 @@ PAC.instantiateTemplate = function (t) {
     if (c.max != null && used[i.type] > c.max) continue;
     const it = Object.assign({}, i, { id: PAC.uid() });
     if (i.link) it.link = links[i.link] = links[i.link] || PAC.uid();
+    if (i.group) it.group = links['g' + i.group] = links['g' + i.group] || PAC.uid();
     items.push(it);
   }
   const st = (t && t.settings) || {};
-  return { settings: { retractable: st.retractable === 'out' ? 'out' : 'in', operableWall: st.operableWall === 'out' ? 'out' : 'in', screens: Object.assign({}, st.screens) }, items };
+  return { settings: { retractable: st.retractable === 'out' ? 'out' : 'in', operableWall: st.operableWall === 'out' ? 'out' : 'in', screens: Object.assign({}, st.screens), focus: st.focus || 'all' }, items };
 };
 
 /* Text of js/layouts.js (one item per line keeps the file readable and diff-friendly). */

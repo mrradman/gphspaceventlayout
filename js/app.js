@@ -9,8 +9,8 @@
 
   /* ---------------- state ---------------- */
   const state = {
-    meta: { name: '', date: '', start: '', end: '', runBy: '', notes: '' },
-    settings: { retractable: 'in', operableWall: 'in', viewRot: 0, screens: {} },
+    meta: { name: '', date: '', endDate: '', start: '', end: '', runBy: '', notes: '' },
+    settings: { retractable: 'in', operableWall: 'in', viewRot: 0, screens: {}, focus: 'all' },
     items: [],
   };
   let sel = new Set();
@@ -24,10 +24,14 @@
   let baseKey = '';
 
   const serialize = () => ({ app: 'gphs-pac-layout', version: 1, meta: Object.assign({}, state.meta), settings: Object.assign({}, state.settings), items: state.items.map(i => Object.assign({}, i)) });
-  const snapKey = () => JSON.stringify({ s: { retractable: state.settings.retractable, operableWall: state.settings.operableWall, screens: Object.assign({}, state.settings.screens) }, i: state.items });
+  const snapKey = () => JSON.stringify({ s: { retractable: state.settings.retractable, operableWall: state.settings.operableWall, screens: Object.assign({}, state.settings.screens), focus: state.settings.focus || 'all' }, i: state.items });
 
   function snapshot() { undoStack.push(snapKey()); if (undoStack.length > 150) undoStack.shift(); redoStack.length = 0; }
-  function restore(str) { const d = JSON.parse(str); Object.assign(state.settings, d.s); state.items = d.i; sel = new Set([...sel].filter(id => state.items.some(i => i.id === id))); changed(); }
+  function restore(str) {
+    const d = JSON.parse(str), focusBefore = state.settings.focus;
+    Object.assign(state.settings, d.s); state.items = d.i; sel = new Set([...sel].filter(id => state.items.some(i => i.id === id)));
+    changed(); if (state.settings.focus !== focusBefore) fit();
+  }
   function undo() { if (!undoStack.length) return toast('Nothing to undo'); redoStack.push(snapKey()); restore(undoStack.pop()); }
   function redo() { if (!redoStack.length) return toast('Nothing to redo'); undoStack.push(snapKey()); restore(redoStack.pop()); }
 
@@ -48,10 +52,7 @@
 
   /* ---------------- view ---------------- */
   function clientSize() { const r = svg.getBoundingClientRect(); return { w: Math.max(1, r.width), h: Math.max(1, r.height) }; }
-  function rotatedBounds() {
-    const rot = state.settings.viewRot;
-    return rot % 180 ? { x: C.x - E.h / 2, y: C.y - E.w / 2, w: E.h, h: E.w } : { x: E.x, y: E.y, w: E.w, h: E.h };
-  }
+  function rotatedBounds() { return PAC.viewBounds(state.settings); } // focus area (or whole drawing), rotated with the view
   function applyView() {
     svg.setAttribute('viewBox', `${view.x} ${view.y} ${view.w} ${view.h}`);
     viewRoot.setAttribute('transform', `rotate(${state.settings.viewRot} ${C.x} ${C.y})`);
@@ -115,13 +116,19 @@
   }
   function renderItemsLayer() {
     layerItems.innerHTML = PAC.renderItems(state.items, { mode: 'screen', sw: screenStroke, viewRot: state.settings.viewRot }) +
-      `<g pointer-events="none">${PAC.renderScreens(state.settings, { sw: screenStroke, viewRot: state.settings.viewRot })}</g>`;
+      `<g pointer-events="none">${PAC.renderScreens(state.settings, { sw: screenStroke, viewRot: state.settings.viewRot })}${PAC.renderFocusMask(state.settings)}</g>`;
   }
-  /* Linked chairs act as one group. */
+  /* Items that move together: a group (any items) and/or linked chairs — followed transitively. */
   function groupIds(id) {
-    const it = byId(id);
-    if (!it || it.type !== 'chair' || !it.link) return [id];
-    return state.items.filter(i => i.type === 'chair' && i.link === it.link).map(i => i.id);
+    const out = new Set([id]), queue = [id];
+    while (queue.length) {
+      const it = byId(queue.pop()); if (!it) continue;
+      for (const o of state.items) {
+        if (out.has(o.id)) continue;
+        if ((it.group && o.group === it.group) || (it.type === 'chair' && it.link && o.type === 'chair' && o.link === it.link)) { out.add(o.id); queue.push(o.id); }
+      }
+    }
+    return [...out];
   }
   function expandGroups(ids) { const out = new Set(); for (const id of ids) groupIds(id).forEach(g => out.add(g)); return out; }
   function poly(P, attrs) { return `<polygon points="${P.map(p => p[0].toFixed(0) + ',' + p[1].toFixed(0)).join(' ')}" ${attrs}/>`; }
@@ -133,10 +140,24 @@
       for (const [id, l] of lvl) { const it = byId(id); if (it) s.push(poly(PAC.itemCorners(it, 40), `fill="${l === 'error' ? '#ef4444' : '#f59e0b'}" fill-opacity="0.18" stroke="${l === 'error' ? '#dc2626' : '#d97706'}" ${screenStroke(1.5)} pointer-events="none"`)); }
     }
     const grouped = new Set(), groups = {};
-    for (const id of sel) { const it = byId(id); if (it && it.type === 'chair' && it.link) (groups[it.link] = groups[it.link] || []).push(it); }
-    for (const link in groups) {
-      const members = groups[link];
-      if (members.length !== groupIds(members[0].id).length) continue; // only part of the group is selected
+    // outline each fully selected group (or linked chair set) once
+    for (const id of sel) {
+      const it = byId(id); if (!it) continue;
+      const key = it.group ? 'g:' + it.group : (it.type === 'chair' && it.link ? 'l:' + it.link : null);
+      if (key) (groups[key] = groups[key] || []).push(it);
+    }
+    for (const key of Object.keys(groups).filter(k => k.startsWith('g:'))) {
+      const members = groupIds(groups[key][0].id).map(byId).filter(Boolean);
+      if (!members.every(m => sel.has(m.id))) continue;
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (const m of members) for (const p of PAC.itemCorners(m, 0)) { x0 = Math.min(x0, p[0]); y0 = Math.min(y0, p[1]); x1 = Math.max(x1, p[0]); y1 = Math.max(y1, p[1]); }
+      const pad = 150;
+      s.push(poly([[x0 - pad, y0 - pad], [x1 + pad, y0 - pad], [x1 + pad, y1 + pad], [x0 - pad, y1 + pad]], `fill="#7c3aed" fill-opacity="0.05" stroke="#7c3aed" ${screenStroke(2)} stroke-dasharray="10 4" pointer-events="none"`));
+      members.forEach(m => grouped.add(m.id));
+    }
+    for (const key of Object.keys(groups).filter(k => k.startsWith('l:'))) {
+      const members = groups[key].filter(m => !grouped.has(m.id));
+      if (!members.length || members.length !== state.items.filter(i => i.type === 'chair' && 'l:' + i.link === key).length) continue; // only part selected
       const a = (members[0].rot || 0) * Math.PI / 180, ux = [Math.cos(a), Math.sin(a)], fx = [-Math.sin(a), Math.cos(a)];
       let u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity;
       for (const m of members) for (const p of PAC.itemCorners(m, 0)) {
@@ -184,7 +205,7 @@
       if (cat === 'Seating') html.push(`<button class="pal-item pal-block" id="btnBlock"><span class="pal-icon">▦</span><span class="pal-text"><span class="pal-name">Block of chairs…</span><span class="pal-count">rows, aisles, auto-linked</span></span></button>`);
       html.push('</div>');
     }
-    html.push(`<p class="small muted pal-foot">Drag onto the plan, or click then click the plan. Items can go in the Auditorium, Stage and Learning Centres.</p>`);
+    html.push(`<p class="small muted pal-foot">Drag onto the plan, or click then click the plan. Items can go in the Auditorium, Stage and Learning Centres (or just the event area chosen under Area).</p>`);
     p.innerHTML = html.join('');
     p.querySelectorAll('.pal-item[data-type]').forEach(b => {
       b.addEventListener('click', () => { if (placeType === b.dataset.type) setMode('select'); else setMode('place', b.dataset.type); });
@@ -215,8 +236,7 @@
         if (I[t].cloth) rows.push(row('&nbsp;&nbsp;black cloths', c['cloth:' + t] || 0, I[t].max));
       }
     }
-    const ret = state.settings.retractable === 'out' ? PAC.RETRACTABLE.seats : 0;
-    const loose = c.chair || 0;
+    const seats = PAC.seatCounts(state), ret = seats.retractable, loose = seats.chairs;
     $('invBody').innerHTML = `<div class="capacity"><div><b>${ret + loose}</b><span>seats total</span></div><div><b>${ret}</b><span>retractable</span></div><div><b>${loose}</b><span>chairs</span></div></div>
       <table class="inv">${rows.join('')}</table>
       <div class="inv-actions"><button class="btn small" id="clothAll">Cloth on all tables</button><button class="btn small" id="clothNone">Remove cloths</button></div>`;
@@ -250,6 +270,7 @@
     // toggles
     document.querySelectorAll('[data-ret]').forEach(b => b.classList.toggle('on', b.dataset.ret === state.settings.retractable));
     document.querySelectorAll('[data-wall]').forEach(b => b.classList.toggle('on', b.dataset.wall === state.settings.operableWall));
+    $('focusSel').value = PAC.focusArea(state.settings).id;
     $('btnUndo').disabled = !undoStack.length; $('btnRedo').disabled = !redoStack.length;
     updateSelPanel();
   }
@@ -290,8 +311,15 @@
       h += `<div class="btn-row"><button class="btn small" id="pLink">Link ${chairs.length} chair${chairs.length > 1 ? 's' : ''} (L)</button><button class="btn small" id="pUnlink">Unlink</button></div>
         <div class="small muted">${chairs.filter(c => c.link).length ? `${groups.size} linked group${groups.size > 1 ? 's' : ''} in selection.` : 'Not linked.'} Groups must be 4–16 chairs (NSW I4D20).</div>`;
     }
+    const inGroups = new Set(items.filter(i => i.group).map(i => i.group));
+    if (items.length > 1 || inGroups.size) {
+      h += `<div class="btn-row">${items.length > 1 ? `<button class="btn small" id="pGroup" title="Ctrl+G">Group ${items.length} items</button>` : ''}${inGroups.size ? `<button class="btn small" id="pUngroup" title="Ctrl+Shift+G">Ungroup</button>` : ''}</div>
+        <div class="small muted">${inGroups.size ? `${inGroups.size} group${inGroups.size > 1 ? 's' : ''} in selection — click any member to select the whole group; Alt+click picks one item.` : 'Grouped items select and move together.'}</div>`;
+    }
     h += `<div class="btn-row"><button class="btn small" id="pDup">Duplicate</button><button class="btn small danger" id="pDel">Delete</button></div>`;
     body.innerHTML = h;
+    if ($('pGroup')) $('pGroup').onclick = groupSelection;
+    if ($('pUngroup')) $('pUngroup').onclick = ungroupSelection;
     const it0 = items[0];
     const num = (id, fn) => { const el = $(id); if (el) el.onchange = () => { snapshot(); fn(+el.value); changed(); }; };
     num('pX', v => it0.x = v); num('pY', v => it0.y = v); num('pR', v => it0.rot = ((v % 360) + 360) % 360);
@@ -345,6 +373,7 @@
     const copies = items.map(i => {
       const c = Object.assign({}, i, { id: PAC.uid(), x: i.x + 600, y: i.y + 600 });
       if (i.link) c.link = linkMap[i.link] = linkMap[i.link] || PAC.uid();
+      if (i.group) c.group = linkMap['g' + i.group] = linkMap['g' + i.group] || PAC.uid();
       return c;
     });
     state.items.push(...copies); sel = new Set(copies.map(c => c.id)); changed();
@@ -356,6 +385,16 @@
     else toast(`Linked ${chairs.length} chairs.`);
   }
   function unlinkSelection() { const chairs = selected().filter(i => i.type === 'chair'); if (!chairs.length) return; snapshot(); chairs.forEach(c => delete c.link); changed(); }
+  function groupSelection() {
+    const items = selected(); if (items.length < 2) return toast('Select two or more items to group.');
+    snapshot(); const g = PAC.uid(); items.forEach(i => i.group = g); changed();
+    toast(`Grouped ${items.length} items — they now select and move together.`);
+  }
+  function ungroupSelection() {
+    const items = selected().filter(i => i.group); if (!items.length) return toast('Nothing in the selection is grouped.');
+    snapshot(); items.forEach(i => delete i.group); changed();
+    toast('Ungrouped. (Linked chairs stay linked — use Unlink for those.)');
+  }
   function nudge(dx, dy) { const items = selected(); if (!items.length) return; snapshot(); items.forEach(i => { i.x += dx; i.y += dy; }); changed(); }
 
   /* ---------------- modes ---------------- */
@@ -465,6 +504,7 @@
     else if (ctrl && (k === 'd' || k === 'D')) { e.preventDefault(); duplicateSelection(); }
     else if (ctrl && (k === 'a' || k === 'A')) { e.preventDefault(); sel = new Set(state.items.map(i => i.id)); renderOverlay(); updateSelPanel(); }
     else if (ctrl && (k === 's' || k === 'S')) { e.preventDefault(); if (TPL.active) saveTemplate(); else saveLayout(); }
+    else if (ctrl && (k === 'g' || k === 'G')) { e.preventDefault(); if (e.shiftKey) ungroupSelection(); else groupSelection(); }
     else if (ctrl) return;
     else if (k === 'Delete' || k === 'Backspace') { e.preventDefault(); deleteSelection(); }
     else if (k === 'Escape') { if (mode !== 'select') setMode('select'); else { sel.clear(); renderOverlay(); updateSelPanel(); } }
@@ -519,8 +559,9 @@
 
   /* ---------------- file / template actions ---------------- */
   function loadData(d, opts) {
-    state.meta = Object.assign({ name: '', date: '', start: '', end: '', runBy: '', notes: '' }, d.meta || {});
-    state.settings = Object.assign({ retractable: 'in', operableWall: 'in', viewRot: 0 }, d.settings || {});
+    state.meta = Object.assign({ name: '', date: '', endDate: '', start: '', end: '', runBy: '', notes: '' }, d.meta || {});
+    state.settings = Object.assign({ retractable: 'in', operableWall: 'in', viewRot: 0, focus: 'all' }, d.settings || {});
+    state.settings.focus = PAC.focusArea(state.settings).id;
     state.settings.screens = Object.assign({}, state.settings.screens);
     state.items = (d.items || []).filter(i => i && PAC.CATALOG[i.type]).map(i => Object.assign({}, i));
     sel.clear();
@@ -529,7 +570,7 @@
     changed(); fit();
   }
   function syncMetaFields() {
-    $('evName').value = state.meta.name; $('evDate').value = state.meta.date; $('evStart').value = state.meta.start;
+    $('evName').value = state.meta.name; $('evDate').value = state.meta.date; $('evEndDate').value = state.meta.endDate || ''; $('evStart').value = state.meta.start;
     $('evEnd').value = state.meta.end; $('evRunBy').value = state.meta.runBy; $('evNotes').value = state.meta.notes;
     document.title = (state.meta.name ? state.meta.name + ' — ' : '') + 'GPHS PAC Event Layout';
   }
@@ -574,8 +615,20 @@
 
   /* ---------------- wiring ---------------- */
   function bind() {
-    const metaMap = { evName: 'name', evDate: 'date', evStart: 'start', evEnd: 'end', evRunBy: 'runBy', evNotes: 'notes' };
-    for (const id in metaMap) $(id).addEventListener('input', () => { state.meta[metaMap[id]] = $(id).value; document.title = (state.meta.name ? state.meta.name + ' — ' : '') + 'GPHS PAC Event Layout'; autosave(); });
+    const metaMap = { evName: 'name', evDate: 'date', evEndDate: 'endDate', evStart: 'start', evEnd: 'end', evRunBy: 'runBy', evNotes: 'notes' };
+    for (const id in metaMap) $(id).addEventListener('input', () => {
+      state.meta[metaMap[id]] = $(id).value;
+      // keep the end date sensible: follow the start date unless it has been set later on purpose
+      if (id === 'evDate' && state.meta.date && (!state.meta.endDate || state.meta.endDate < state.meta.date)) { state.meta.endDate = state.meta.date; $('evEndDate').value = state.meta.date; }
+      if (id === 'evEndDate' && state.meta.endDate && state.meta.date && state.meta.endDate < state.meta.date) toast('The end date is before the start date.');
+      document.title = (state.meta.name ? state.meta.name + ' — ' : '') + 'GPHS PAC Event Layout'; autosave();
+    });
+    $('focusSel').innerHTML = PAC.FOCUS_AREAS.map(f => `<option value="${f.id}">${PAC.esc(f.name)}</option>`).join('');
+    $('focusSel').onchange = () => {
+      const v = $('focusSel').value; if ((state.settings.focus || 'all') === v) return;
+      snapshot(); state.settings.focus = v; sel.clear(); changed(); fit();
+      toast(v === 'all' ? 'Showing the full building.' : `Showing ${PAC.focusArea(state.settings).name.toLowerCase()} — the rest is greyed out.`);
+    };
     $('btnUndo').onclick = undo; $('btnRedo').onclick = redo;
     $('btnRotL').onclick = () => rotateView(-90); $('btnRotR').onclick = () => rotateView(90);
     $('btnFit').onclick = fit;
@@ -627,7 +680,7 @@
       const data = PAC.parseLayoutsFile(text);
       const t = data.templates.find(x => x.id === TPL.id);
       if (!t) throw new Error('this template was deleted in the editor');
-      t.settings = { retractable: state.settings.retractable, operableWall: state.settings.operableWall, screens: Object.assign({}, state.settings.screens) };
+      t.settings = { retractable: state.settings.retractable, operableWall: state.settings.operableWall, screens: Object.assign({}, state.settings.screens), focus: state.settings.focus || 'all' };
       t.items = state.items.map(i => Object.assign({}, i, { x: Math.round(i.x), y: Math.round(i.y) }));
       const r = await fetch('api/save/layouts', { method: 'POST', headers: { 'Content-Type': 'text/javascript; charset=utf-8' }, body: PAC.layoutsFileText(data) });
       const j = await r.json().catch(() => ({}));

@@ -18,9 +18,10 @@
       </div>
       <div class="event-fields">
         <label class="f-name">Event name<input id="evName" type="text" placeholder="e.g. Year 7 Parent Evening"></label>
-        <label class="f-date">Date<input id="evDate" type="date"></label>
-        <label class="f-time">Start<input id="evStart" type="time"></label>
-        <label class="f-time">Finish<input id="evEnd" type="time"></label>
+        <label class="f-date">Start date<input id="evDate" type="date"></label>
+        <label class="f-time">Start time<input id="evStart" type="time"></label>
+        <label class="f-date">End date<input id="evEndDate" type="date"></label>
+        <label class="f-time">End time<input id="evEnd" type="time"></label>
         <label class="f-run">Run by<input id="evRunBy" type="text" placeholder="Person / faculty"></label>
       </div>
     </header>
@@ -46,6 +47,7 @@
         <span id="viewLabel" class="view-label">Stage: right</span>
         <button id="btnRotR" class="btn icon" title="Rotate view 90° clockwise">⟳</button>
         <button id="btnFit" class="btn" title="Fit plan to window (F)">Fit</button>
+        <label class="tlabel" title="Show only part of the building for this event; the rest is greyed out">Area <select id="focusSel"></select></label>
       </div>
       <div class="tgroup">
         <label class="tlabel">Snap
@@ -172,6 +174,8 @@
         <li><b>Move:</b> drag, or arrow keys (Shift = 500 mm).</li>
         <li><b>Rotate items:</b> R / Shift+R (15°), or the buttons in the Selection panel.</li>
         <li><b>Duplicate:</b> Ctrl+D. <b>Delete:</b> Delete / Backspace.</li>
+        <li><b>Group:</b> select items (e.g. a table and its chairs) and press Ctrl+G or “Group”; they then select and move together. Ctrl+Shift+G or “Ungroup” separates them.</li>
+        <li><b>Area:</b> choose Full building, Auditorium + Stage, Auditorium, Stage or Learning Centres. Everything else is greyed out and the plan and PDF zoom to that area.</li>
         <li><b>Link chairs:</b> select 4–16 chairs and press L (or “Link”) — NSW I4D20 requires loose chairs on a level floor to be secured in groups of 4–16.</li>
         <li><b>Pan:</b> drag empty space. <b>Zoom:</b> mouse wheel / +−. <b>Fit:</b> F.</li>
         <li><b>Rotate the view:</b> ⟲ ⟳ in the toolbar. Exports use the current view rotation.</li>

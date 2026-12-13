@@ -6,7 +6,7 @@ window.PAC = window.PAC || {};
 
 PAC.CLOTH_OVERHANG = 120; // mm drawn beyond the table edge
 PAC.DRAW_KINDS = {
-  chair:   { label: 'Chair (seat rows, linking, compliance)', z: 3 },
+  chair:   { label: 'Chair (counts as a seat)', z: 3 },
   table:   { label: 'Table (tablecloth option)', z: 2 },
   rostra:  { label: 'Rostra / platform', z: 1 },
   lectern: { label: 'Lectern', z: 4 },
@@ -30,6 +30,7 @@ PAC.applyInventory = function (inv) {
       name: d.name || d.id, cat: d.category || cats[0] || 'Other', w: +d.w || 0, h: +d.h || 0,
       max: d.max == null || d.max === '' ? null : +d.max, defRot: +d.defRot || 0, draw,
       z: PAC.DRAW_KINDS[draw].z, cloth: !!d.cloth, free: !!d.free, tag: d.tag || '', color: d.color || '', desc: d.desc || '',
+      rooms: Array.isArray(d.rooms) && d.rooms.length ? d.rooms.slice() : null, // e.g. ['lc'] = Learning Centres only
     };
   }
   PAC.CATALOG = cat;
@@ -89,7 +90,7 @@ PAC.drawItem = function (it, o) {
   switch (c.draw) {
     case 'chair': {
       const back = it.link ? o.linkColor(it.link) : '#9aa1ab';
-      return `<rect x="${-w / 2}" y="${-h / 2}" width="${w}" height="${h}" rx="${w * 0.15}" fill="#ffffff" stroke="#3b3f46" ${sw(1)}/>` +
+      return `<rect x="${-w / 2}" y="${-h / 2}" width="${w}" height="${h}" rx="${w * 0.15}" fill="${c.color || '#ffffff'}" stroke="#3b3f46" ${sw(1)}/>` +
         `<rect x="${-w / 2}" y="${h / 2 - h * 0.2}" width="${w}" height="${h * 0.2}" rx="${w * 0.09}" fill="${back}" stroke="#3b3f46" ${sw(1)}/>`;
     }
     case 'table': {

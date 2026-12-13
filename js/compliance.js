@@ -99,7 +99,11 @@ PAC.checkLayout = function (state) {
   const solid = items.filter(i => !PAC.CATALOG[i.type].free);
   for (const it of solid) {
     const g = geo.get(it.id);
-    if (!PAC.roomOf(g.c, S)) add('error', 'Placement', `${PAC.CATALOG[it.type].name} is not fully inside the Auditorium, Stage or a Learning Centre${S.operableWall === 'in' ? ' (or straddles the operable wall)' : ''}.`, [it.id]);
+    const room = PAC.roomOf(g.c, S), cat = PAC.CATALOG[it.type];
+    if (!room) add('error', 'Placement', PAC.focusArea(S).areas
+      ? `${cat.name} is outside the event area (${PAC.focusArea(S).name}).`
+      : `${cat.name} is not fully inside the Auditorium, Stage or a Learning Centre${S.operableWall === 'in' ? ' (or straddles the operable wall)' : ''}.`, [it.id]);
+    else if (cat.rooms && cat.rooms.length && !cat.rooms.includes(PAC.areaOf(room))) add('error', 'Placement', `${cat.name} can only be used in: ${PAC.areaNames(cat.rooms)}.`, [it.id]);
     if (overlap(g.c, retC) > 1) add('error', 'Placement', `${PAC.CATALOG[it.type].name} overlaps the retractable seating (${S.retractable === 'out' ? 'extended' : 'stowed'}).`, [it.id]);
   }
   const overlapPairs = [];
@@ -123,6 +127,7 @@ PAC.checkLayout = function (state) {
   for (const d of PAC.DOORS) {
     if (!d.egress) continue;
     const dg = PAC.doorGeom(d, R.minCrossOver); if (!dg) continue;
+    { const z0 = dg.zone, zc0 = [z0.x + z0.w / 2, z0.y + z0.h / 2]; if (!PAC.usableRooms(S).some(r => inRect(zc0, r, 50))) continue; } // door not in the event area
     const z = dg.zone, zc = rectCorners(z);
     const zbb = bbox(zc);
     const blocking = solid.filter(it => bbOverlap(geo.get(it.id).bb, zbb) && overlap(geo.get(it.id).c, zc) > 1);

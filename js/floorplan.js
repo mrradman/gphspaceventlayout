@@ -80,9 +80,47 @@ PAC.textToRows = function (text) {
 /* Screens are up unless the layout says they're down. */
 PAC.screenDown = (settings, sc) => !!(settings && settings.screens && settings.screens[sc.id] === 'down');
 
-PAC.usableRooms = function (settings) {
+/* Focus areas: an event can show just part of the building; the rest is greyed out and not usable. */
+PAC.FOCUS_AREAS = [
+  { id: 'all', name: 'Full building', areas: null },
+  { id: 'hallStage', name: 'Auditorium + Stage', areas: ['hall', 'stage'] },
+  { id: 'hall', name: 'Auditorium only', areas: ['hall'] },
+  { id: 'stage', name: 'Stage only', areas: ['stage'] },
+  { id: 'lc', name: 'Learning Centres only', areas: ['lc'] },
+];
+/* Area key of a usable room: hall | stage | lc */
+PAC.areaOf = room => (room.id === 'lc1' || room.id === 'lc2' || room.id === 'lcAll') ? 'lc' : room.id;
+PAC.focusArea = settings => PAC.FOCUS_AREAS.find(f => f.id === (settings && settings.focus)) || PAC.FOCUS_AREAS[0];
+PAC.inFocus = (settings, area) => { const f = PAC.focusArea(settings); return !f.areas || f.areas.includes(area); };
+PAC.AREA_NAMES = { hall: 'Auditorium', stage: 'Stage', lc: 'Learning Centres' };
+PAC.areaNames = list => list.map(a => PAC.AREA_NAMES[a] || a).join(', ');
+
+/* Every usable room as drawn (operable wall state only). */
+PAC.allRooms = function (settings) {
   const r = PAC.ROOMS;
   return settings.operableWall === 'out' ? [r.hall, r.stage, r.lcAll] : [r.hall, r.stage, r.lc1, r.lc2];
+};
+/* Usable rooms for this layout (operable wall state + focus area). */
+PAC.usableRooms = function (settings) {
+  const r = PAC.ROOMS;
+  const all = settings.operableWall === 'out' ? [r.hall, r.stage, r.lcAll] : [r.hall, r.stage, r.lc1, r.lc2];
+  return all.filter(room => PAC.inFocus(settings, PAC.areaOf(room)));
+};
+/* World bounding box to show: the focus rooms plus a margin, or the whole drawing. */
+PAC.focusBounds = function (settings) {
+  const f = PAC.focusArea(settings);
+  if (!f.areas) return Object.assign({}, PAC.EXTENTS);
+  const rooms = PAC.usableRooms(settings), m = 2200;
+  const x0 = Math.min(...rooms.map(r => r.x)) - m, y0 = Math.min(...rooms.map(r => r.y)) - m;
+  const x1 = Math.max(...rooms.map(r => r.x + r.w)) + m, y1 = Math.max(...rooms.map(r => r.y + r.h)) + m;
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+};
+/* That box as seen after rotating the view by settings.viewRot about PAC.CENTER (the frame the view/export works in). */
+PAC.viewBounds = function (settings) {
+  const B = PAC.focusBounds(settings), C = PAC.CENTER, a = (settings.viewRot || 0) * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
+  const pts = [[B.x, B.y], [B.x + B.w, B.y], [B.x + B.w, B.y + B.h], [B.x, B.y + B.h]].map(([x, y]) => [C.x + (x - C.x) * c - (y - C.y) * s, C.y + (x - C.x) * s + (y - C.y) * c]);
+  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+  return { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
 };
 
 /*
@@ -151,7 +189,7 @@ PAC.doorGeom = function (d, clearDepth) {
 PAC.doorFloor = function (d, settings) {
   const g = PAC.doorGeom(d, 300); if (!g) return '#fbfbfc';
   const p = { x: g.zone.x + g.zone.w / 2, y: g.zone.y + g.zone.h / 2 };
-  for (const r of PAC.usableRooms(settings)) if (p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h) return r.floor;
+  for (const r of PAC.allRooms(settings)) if (p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h) return r.floor;
   for (const r of PAC.CONTEXT_ROOMS) if (p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h) return '#eceef1';
   return '#fbfbfc';
 };

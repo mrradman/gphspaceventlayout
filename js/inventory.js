@@ -31,6 +31,21 @@ PAC.INVENTORY_DEFAULT = {
       "desc": "450 c/c, no arms, link in groups of 4–16"
     },
     {
+      "id": "plasticChair",
+      "name": "Plastic chair",
+      "category": "Seating",
+      "w": 450,
+      "h": 460,
+      "max": 50,
+      "draw": "chair",
+      "defRot": 0,
+      "color": "#bfdbfe",
+      "rooms": [
+        "lc"
+      ],
+      "desc": "Learning Centres only · not linked"
+    },
+    {
       "id": "table1500",
       "name": "Table 1500 × 750",
       "category": "Tables",

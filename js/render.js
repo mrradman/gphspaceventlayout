@@ -86,7 +86,7 @@ window.PAC = window.PAC || {};
       words.forEach((w, i) => { const off = -(i - (words.length - 1) / 2) * size * 1.2; out.push(utext(r.x + r.w / 2 + up[0] * off, r.y + r.h / 2 + up[1] * off, w, Math.round(size), 'fill="#8b919a"', vr)); });
     }
     // usable rooms
-    const rooms = PAC.usableRooms(settings);
+    const rooms = PAC.allRooms(settings);
     for (const r of rooms) out.push(rect(r, `fill="${r.floor}" stroke="none"`));
     // retractable seating
     out.push(PAC.renderRetractable(settings, o));
@@ -197,6 +197,24 @@ window.PAC = window.PAC || {};
     return out.join('');
   };
 
+  /* Focus area: grey out everything except the focus rooms (drawn above items). */
+  PAC.renderFocusMask = function (settings) {
+    const f = PAC.focusArea(settings);
+    if (!f.areas) return '';
+    const X = PAC.EXTENTS, big = 60000;
+    let d = `M${X.x - big} ${X.y - big} H${X.x + X.w + big} V${X.y + X.h + big} H${X.x - big} Z`;
+    for (const r of PAC.usableRooms(settings)) { const p = 110; d += ` M${r.x - p} ${r.y - p} V${r.y + r.h + p} H${r.x + r.w + p} V${r.y - p} Z`; }
+    return `<path d="${d}" fill="#e7e9ee" fill-opacity="0.86" fill-rule="evenodd" pointer-events="none"/>`;
+  };
+
+  /* Seats: retractable (if out and its room is in focus) + every chair-type item. */
+  PAC.seatCounts = function (state) {
+    const S = state.settings;
+    const retractable = S.retractable === 'out' && PAC.inFocus(S, 'hall') ? PAC.RETRACTABLE.seats : 0;
+    const chairs = state.items.filter(i => PAC.CATALOG[i.type] && PAC.CATALOG[i.type].draw === 'chair').length;
+    return { retractable, chairs, total: retractable + chairs };
+  };
+
   /* Numbering of AV items (HH1, HH2...). */
   PAC.avNumbers = function (items) {
     const n = {}, map = new Map();
@@ -213,7 +231,7 @@ window.PAC = window.PAC || {};
 
   /* ---------------- export (PDF / PNG / print) ---------------- */
   const PAPER = { A3: [420, 297], A4: [297, 210] };
-  const SCALES = [100, 125, 150, 200, 250, 300, 400, 500, 750, 1000, 1500];
+  const SCALES = [50, 75, 100, 125, 150, 200, 250, 300, 400, 500, 750, 1000, 1500];
 
   function fmtDate(d) {
     if (!d) return '';
@@ -222,6 +240,12 @@ window.PAC = window.PAC || {};
     return dt.toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' });
   }
   PAC.fmtDate = fmtDate;
+  /* "Fri 3 December 2026, 18:00 – 22:00" or, across days, "Fri 3 December 2026 18:00 – Sat 4 December 2026 01:00". */
+  PAC.eventWhen = function (m) {
+    const multi = m.endDate && m.endDate !== m.date;
+    if (multi) return [[fmtDate(m.date), m.start].filter(Boolean).join(' '), [fmtDate(m.endDate), m.end].filter(Boolean).join(' ')].filter(Boolean).join(' – ');
+    return [fmtDate(m.date), [m.start, m.end].filter(Boolean).join(' – ')].filter(Boolean).join(', ');
+  };
 
   function wrap(str, maxChars) {
     const out = [];
@@ -240,17 +264,16 @@ window.PAC = window.PAC || {};
   /* Text summary sections shared by export & UI. */
   PAC.summarySections = function (state, analysis) {
     const m = state.meta, S = state.settings, c = analysis.counts, I = PAC.CATALOG;
-    const retSeats = S.retractable === 'out' ? PAC.RETRACTABLE.seats : 0;
-    const loose = c.chair || 0, atT = analysis.atTable.size;
-    const time = [m.start, m.end].filter(Boolean).join(' – ');
+    const seats = PAC.seatCounts(state), retSeats = seats.retractable, loose = seats.chairs, atT = analysis.atTable.size;
     const lim = t => I[t].max == null ? '' : ` / ${I[t].max}`;
     const sections = [];
     sections.push({ title: 'Event', lines: [
       { t: m.name || 'Untitled event', b: true },
-      { t: [fmtDate(m.date), time].filter(Boolean).join(', ') || 'Date not set' },
+      { t: PAC.eventWhen(m) || 'Date not set' },
       { t: 'Run by: ' + (m.runBy || '—') },
     ] });
     sections.push({ title: 'Setup', lines: [
+      { t: `Area: ${PAC.focusArea(S).name}` },
       { t: `Retractable seating: ${S.retractable === 'out' ? 'OUT (' + PAC.RETRACTABLE.seats + ' seats)' : 'IN (stowed)'}` },
       { t: `LC operable wall: ${S.operableWall === 'in' ? 'IN — two rooms' : 'OUT — one large room'}` },
       ...PAC.SCREENS.map(sc => ({ t: `${sc.name}: ${PAC.screenDown(S, sc) ? 'DOWN' : 'up'}` })),
@@ -284,7 +307,8 @@ window.PAC = window.PAC || {};
     const rot = state.settings.viewRot || 0;
     const margin = 10, small = paperName === 'A4';
     const fs = small ? 2.5 : 3.1, lh = fs * 1.35;
-    const vertical = rot % 180 !== 0;
+    const RB = PAC.viewBounds(state.settings); // focus area (or whole drawing) in the rotated frame
+    const vertical = RB.h > RB.w * 0.8;       // tall plan: title block on the right; wide plan: along the bottom
     // regions
     const header = small ? 13 : 16;
     let plan, block, cols;
@@ -297,8 +321,7 @@ window.PAC = window.PAC || {};
       plan = { x: margin, y: margin + header, w: W - 2 * margin - bw - 6, h: H - 2 * margin - header };
       block = { x: W - margin - bw, y: margin + header, w: bw, h: H - 2 * margin - header }; cols = small ? 1 : 2;
     }
-    const E = PAC.EXTENTS, C = PAC.CENTER;
-    const RB = vertical ? { x: C.x - E.h / 2, y: C.y - E.w / 2, w: E.h, h: E.w } : { x: E.x, y: E.y, w: E.w, h: E.h };
+    const C = PAC.CENTER;
     const fit = Math.min(plan.w / RB.w, plan.h / RB.h);
     const den = SCALES.find(d => 1 / d <= fit) || Math.ceil(1 / fit);
     const k = 1 / den;
@@ -311,17 +334,19 @@ window.PAC = window.PAC || {};
     // header
     const m = state.meta;
     s.push(`<text x="${margin}" y="${margin + fs * 2}" font-size="${fs * 2}" font-weight="bold" fill="#14284b" ${F}>${esc(m.name || 'Untitled event')}</text>`);
-    const subtitle = [fmtDate(m.date), [m.start, m.end].filter(Boolean).join(' – '), m.runBy ? 'Run by ' + m.runBy : ''].filter(Boolean).join('   ·   ');
+    const subtitle = [PAC.eventWhen(m), m.runBy ? 'Run by ' + m.runBy : ''].filter(Boolean).join('   ·   ');
     s.push(`<text x="${margin}" y="${margin + fs * 2 + lh * 1.2}" font-size="${fs * 1.05}" fill="#374151" ${F}>${esc(subtitle)}</text>`);
     s.push(`<text x="${W - margin}" y="${margin + fs * 1.6}" font-size="${fs}" text-anchor="end" font-weight="bold" fill="#14284b" ${F}>GPHS Performing Arts Centre — Event Layout</text>`);
     s.push(`<text x="${W - margin}" y="${margin + fs * 1.6 + lh}" font-size="${fs * 0.85}" text-anchor="end" fill="#6b7280" ${F}>Scale 1:${den} @ ${paperName} · printed ${new Date().toLocaleDateString('en-AU')}</text>`);
     s.push(`<line x1="${margin}" y1="${margin + header - 2}" x2="${W - margin}" y2="${margin + header - 2}" stroke="#14284b" stroke-width="0.4"/>`);
     // plan
-    s.push(`<g transform="translate(${tx.toFixed(3)} ${ty.toFixed(3)}) scale(${k})"><g transform="rotate(${rot} ${C.x} ${C.y})">`);
+    s.push(`<defs><clipPath id="planClip"><rect x="${plan.x}" y="${plan.y}" width="${plan.w}" height="${plan.h}"/></clipPath></defs>`);
+    s.push(`<g clip-path="url(#planClip)"><g transform="translate(${tx.toFixed(3)} ${ty.toFixed(3)}) scale(${k})"><g transform="rotate(${rot} ${C.x} ${C.y})">`);
     s.push(PAC.renderBase(state.settings, o));
     s.push(PAC.renderItems(state.items, o));
     s.push(PAC.renderScreens(state.settings, o));
-    s.push('</g></g>');
+    s.push(PAC.renderFocusMask(state.settings));
+    s.push('</g></g></g>');
     // scale bar (10 m)
     const sbLen = 10000 * k, sbx = plan.x + 2, sby = plan.y + plan.h - 3;
     s.push(`<g>${[0, 1, 2, 3, 4].map(i => `<rect x="${sbx + i * sbLen / 5}" y="${sby - 1.6}" width="${sbLen / 5}" height="1.6" fill="${i % 2 ? '#fff' : '#111'}" stroke="#111" stroke-width="0.2"/>`).join('')}
