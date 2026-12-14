@@ -1,6 +1,6 @@
 /*
  * GPHS PAC — items that can be placed in the layout tool, and their categories.
- * Last edited with the editor (Items & categories tab) on 13/11/2026, 9:28:35 am; it saves straight into this file.
+ * Last edited with the editor (Items & categories tab) on 14/12/2026, 12:32:56 pm; it saves straight into this file.
  *
  * Item fields: id (fixed key used in saved layouts), name, category, w × h (mm), max (null = no limit),
  * draw (chair | table | rostra | lectern | mic | box | round | label), defRot (0 = faces up/north, 90 = faces the stage),
@@ -78,7 +78,10 @@ PAC.INVENTORY_DEFAULT = {
       "max": 1,
       "draw": "rostra",
       "defRot": 270,
-      "desc": "Stage platform"
+      "desc": "Stage platform",
+      "rooms": [
+        "stage"
+      ]
     },
     {
       "id": "lectern",
@@ -99,9 +102,12 @@ PAC.INVENTORY_DEFAULT = {
       "max": 4,
       "draw": "mic",
       "defRot": 0,
-      "free": true,
       "tag": "HH",
-      "color": "#c2410c"
+      "color": "#c2410c",
+      "rooms": [
+        "hall",
+        "stage"
+      ]
     },
     {
       "id": "micLapel",
@@ -112,9 +118,12 @@ PAC.INVENTORY_DEFAULT = {
       "max": 2,
       "draw": "mic",
       "defRot": 0,
-      "free": true,
       "tag": "LP",
-      "color": "#7c3aed"
+      "color": "#7c3aed",
+      "rooms": [
+        "hall",
+        "stage"
+      ]
     },
     {
       "id": "micHeadset",
@@ -125,9 +134,12 @@ PAC.INVENTORY_DEFAULT = {
       "max": 2,
       "draw": "mic",
       "defRot": 0,
-      "free": true,
       "tag": "HS",
-      "color": "#0f766e"
+      "color": "#0f766e",
+      "rooms": [
+        "hall",
+        "stage"
+      ]
     },
     {
       "id": "label",

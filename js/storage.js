@@ -67,7 +67,8 @@ window.PAC = window.PAC || {};
 
   PAC.exportPdf = async function (state, analysis, paper) {
     const ex = PAC.buildExportSvg(state, analysis, paper);
-    const el = svgElement(ex.svg);
+    // The PDF uses the built-in Helvetica font (WinAnsi), whose middle dot shows wrongly in some PDF viewers: use a plain ASCII separator instead.
+    const el = svgElement(ex.svg.replace(/\s*·\s*/g, ' | '));
     try {
       const doc = new window.jspdf.jsPDF({ orientation: 'landscape', unit: 'mm', format: paper.toLowerCase() });
       doc.setProperties({ title: (state.meta.name || 'PAC layout'), subject: 'GPHS PAC event layout', creator: 'GPHS PAC Event Layout Tool' });

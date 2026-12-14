@@ -272,17 +272,19 @@ window.PAC = window.PAC || {};
       { t: PAC.eventWhen(m) || 'Date not set' },
       { t: 'Run by: ' + (m.runBy || '—') },
     ] });
-    sections.push({ title: 'Setup', lines: [
-      { t: `Area: ${PAC.focusArea(S).name}` },
-      { t: `Retractable seating: ${S.retractable === 'out' ? 'OUT (' + PAC.RETRACTABLE.seats + ' seats)' : 'IN (stowed)'}` },
-      { t: `LC operable wall: ${S.operableWall === 'in' ? 'IN — two rooms' : 'OUT — one large room'}` },
-      ...PAC.SCREENS.map(sc => ({ t: `${sc.name}: ${PAC.screenDown(S, sc) ? 'DOWN' : 'up'}` })),
-      { t: `Seating capacity: ${retSeats + loose}`, b: true },
-      { t: `  retractable ${retSeats} + chairs ${loose}${atT ? ` (${atT} at tables)` : ''}` },
-    ] });
-    // one checklist section per category (text labels aren't equipment)
+    // only list things that belong to the event's area (e.g. no LC wall for an Auditorium-only event)
+    const hall = PAC.inFocus(S, 'hall'), lc = PAC.inFocus(S, 'lc');
+    const setup = [{ t: `Area: ${PAC.focusArea(S).name}` }];
+    if (hall) setup.push({ t: `Retractable seating: ${S.retractable === 'out' ? 'OUT (' + PAC.RETRACTABLE.seats + ' seats)' : 'IN (stowed)'}` });
+    if (lc) setup.push({ t: `LC operable wall: ${S.operableWall === 'in' ? 'IN — two rooms' : 'OUT — one large room'}` });
+    PAC.SCREENS.filter(sc => PAC.inFocus(S, PAC.screenArea(sc))).forEach(sc => setup.push({ t: `${sc.name}: ${PAC.screenDown(S, sc) ? 'DOWN' : 'up'}` }));
+    setup.push({ t: `Seating capacity: ${retSeats + loose}`, b: true });
+    setup.push({ t: hall ? `  retractable ${retSeats} + chairs ${loose}${atT ? ` (${atT} at tables)` : ''}` : `  chairs ${loose}${atT ? ` (${atT} at tables)` : ''}` });
+    sections.push({ title: 'Setup', lines: setup });
+    // one checklist section per category (text labels aren't equipment; items limited to rooms outside the area are left out)
+    const usableHere = t => !(I[t].rooms && I[t].rooms.length) || I[t].rooms.some(a => PAC.inFocus(S, a)) || (c[t] || 0) > 0;
     for (const cat of PAC.CATEGORY_ORDER) {
-      const types = Object.keys(I).filter(t => I[t].cat === cat && I[t].draw !== 'label');
+      const types = Object.keys(I).filter(t => I[t].cat === cat && I[t].draw !== 'label' && usableHere(t));
       if (!types.length) continue;
       sections.push({ title: cat, lines: types.map(t => ({
         t: `${I[t].name}: ${c[t] || 0}${lim(t)}${I[t].cloth ? `  · cloths ${c['cloth:' + t] || 0}` : ''}`, box: true, on: (c[t] || 0) > 0,

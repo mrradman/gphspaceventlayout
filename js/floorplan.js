@@ -100,6 +100,18 @@ PAC.allRooms = function (settings) {
   const r = PAC.ROOMS;
   return settings.operableWall === 'out' ? [r.hall, r.stage, r.lcAll] : [r.hall, r.stage, r.lc1, r.lc2];
 };
+/* Area key (hall | stage | lc) a fixed screen belongs to: the room containing its centre, else the nearest one. */
+PAC.screenArea = function (sc) {
+  const cx = sc.x + (sc.w || 0) / 2, cy = sc.y + (sc.h || 0) / 2;
+  let best = null, bd = Infinity;
+  for (const r of Object.values(PAC.ROOMS || {})) {
+    if (!r || r.w == null) continue;
+    const dx = Math.max(r.x - cx, 0, cx - (r.x + r.w)), dy = Math.max(r.y - cy, 0, cy - (r.y + r.h));
+    const d = Math.hypot(dx, dy);
+    if (d < bd) { bd = d; best = r; }
+  }
+  return best ? PAC.areaOf(best) : (/^lc/i.test(sc.id || '') ? 'lc' : sc.id);
+};
 /* Usable rooms for this layout (operable wall state + focus area). */
 PAC.usableRooms = function (settings) {
   const r = PAC.ROOMS;
